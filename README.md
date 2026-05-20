@@ -47,4 +47,4 @@ Soil health indicators:
 
 ## Statistical Models
 
-- Linear mixed models
+-   Linear mixed models

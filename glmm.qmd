@@ -1,0 +1,342 @@
+---
+title: "glmm"
+format: html
+editor: visual
+---
+
+## Loading Relevant Packages
+
+```{r}
+library(tidyverse)     ## for data wrangling 
+library(lme4)          ## for mixed models (glmms)
+library(lmerTest)      ## for p-values
+library(performance)   ## for model diagnostics
+library(DHARMa)        ## to model residuals
+library(ggplot2)       ## to make visualizations
+library(dplyr)         ## data manipulation
+library(visreg)        ## model predictions
+library(glmmTMB)       ## glmm alternative for complex models
+library(partR2)        ## for effect size interpretation  
+library(car)           ## for ANOVA tables
+library(emmeans)       ## for pairwise comparisons
+library(rempsyc)       ## To make a nice violin plot
+```
+
+## Checking Working Directory
+
+```{r}
+## to check the current working directory use:
+getwd()
+
+## ensure that the wd is /Users/jocelynrojas/Documents/soil data 2025/urban_soils_2025"
+```
+
+## Loading Data Frame
+
+To upload data from Google Sheets, you can download your data table as a CSV file and upload it directly into your R project or into a GitHub repository.
+
+Before you can view your CSV as a data table in R, you need to read in your csv file (code chunk below). Once it has been loaded, you can view it in your **"Global Environment"**(*panel on the right hand side of your screen*)
+
+```{r}
+soil_raw <- read.csv("overview_soil_data_2025.csv")
+```
+
+## Scaling Continuous Predictor Variables
+
+The data contains two fixed (control) variables that are on vary different scales, `crop_count` and `plot_area` (e.g. plot area can be up to 90 m\^2 while crop count can be as low as 2 crops).
+
+While these these variables can help predict model outcomes, we interested in the number of soil-building practices used in each "treatment" plot.
+
+Therefore, we need to scale or standardize these variables before including them in our models. This process is called **z-score standardization**.
+
+The `scale()` function in R
+
+1.  Subtracts the mean
+2.  And divides by the standard deviation
+
+This transforms the variable so that the **mean = 0** and the **SD = 1**
+
+```{r}
+
+soil_scaled <- soil_raw %>%
+  mutate(
+    crop_count_z = scale(crop_count),
+    plot_area_z = scale(plot_area)
+  )
+
+## after scaling the variables, change the order of the treatments
+
+soil_scaled$sbp_count <- factor(soil_scaled$sbp_count, 
+                         levels = c("Fallow", "None", "Single", "Multi"))
+
+## use the soil_scaled dataframe for all models
+```
+
+## Distribution Testing
+
+Before running statistical models, you need to test whether your data is normally distributed. To do this, you can plot a histogram for each of your predictor (dependent) variables.
+
+```{r}
+## gwc - Gravimetric Water Content 
+hist(soil_scaled$gwc)                 ## plots a hisogram for your variable
+check_distribution(soil_scaled$gwc)   ## suggests best distribution family
+
+## bulk density 
+hist(soil_scaled$bulk_density)
+check_distribution(soil_scaled$bulk_density)
+
+## as_index - aggregate stability index
+hist(soil_scaled$as_index)
+check_distribution(soil_scaled$as_index)
+
+## ec - electrical conductivty
+hist(soil_scaled$ec)
+check_distribution(soil_scaled$ec)
+
+## nh4 - ammonia
+hist(soil_scaled$nh4)
+check_distribution(soil_scaled$nh4)
+
+## no3 - nitrate
+hist(soil_scaled$no3)
+check_distribution(soil_scaled$no3)
+
+## pH
+hist(soil_scaled$ph)
+check_distribution(soil_scaled$ph)
+
+## aps_count - arthropod count
+hist(soil_scaled$aps_count)
+check_distribution(soil_scaled$aps_count)
+
+```
+
+## GLMM Models and Model Visualizations
+
+Run a linear mixed effects model (glmm) using the `lmer` package with `site` as a random effect and the scaled values for `plot_area` and `crop_count`
+
+model\_`response variable` \<- lmer (
+
+`response variable` \~ sbp_count + plot_area_z + crop_count_z + (1\|site),
+
+data = soil_scaled )
+
+### Gravimetric Water Content
+
+```{r}
+## glmm for gwc using site as a random effect and the scaled values for plot_area and crop_count
+
+model_gwc <- lmer(
+  gwc ~ sbp_count + plot_area_z + crop_count_z + (1|site),
+  data = soil_scaled
+)
+
+## uses DHARMa package to simulate expected residual patterns and compares them to observed residuals
+  ## n = 250 - DHARMa simulates 250 datasets from the fitted model to evaluate    fit quality (higher values --> slightly more stable diagnstics)
+sim_gwc <- simulateResiduals(fittedModel = model_gwc, n = 250)
+
+## this prints a fixed effects and random effects table, and residual variance
+summary(model_gwc)
+
+## this prints diagnostics plots to test whether model assumptions hold
+plot(sim_gwc)
+
+## plots the effects of the predictor variables on response variable
+visreg(model_gwc)
+
+```
+
+### Bulk Density (bulk_density)
+
+```{r}
+model_bd <- lmer(
+  bulk_density ~ sbp_count + plot_area_z + crop_count_z + (1|site),
+  data = soil_scaled
+)
+
+sim_bd <- simulateResiduals(fittedModel = model_bd, n = 250)
+
+summary(model_bd)
+
+plot(sim_bd)
+
+visreg(model_bd)
+```
+
+### Aggregate Stability Index (as_index)
+
+```{r}
+## using beta_family() because as_index data because values are continuous and are bound (can not exceed 100 or fall below 0)  
+
+model_as <- glmmTMB(
+  as_index ~ sbp_count + plot_area_z + crop_count_z + (1|site),
+  data = soil_scaled,
+  family = beta_family()
+)
+
+sim_as <- simulateResiduals(fittedModel = model_as, n = 250)
+
+summary(model_as)
+
+plot(sim_as)
+
+visreg(model_as)
+```
+
+### Electrical Conductivity (ec)
+
+```{r}
+## using inverse.gaussian (link = "log") because ec data has a strong right skew (tried gamma but this had a better residual plot)
+
+model_ec <- glmmTMB(
+  ec ~ sbp_count + plot_area_z + crop_count_z + (1|site),
+  data = soil_scaled,
+  family = inverse.gaussian(link = "log")
+)
+
+sim_ec <- simulateResiduals(fittedModel = model_ec, n = 250)
+
+summary(model_ec)
+
+plot(sim_ec)
+
+visreg(model_ec)
+```
+
+### Ammonia (nh4)
+
+```{r}
+model_nh4 <- lmer(
+  nh4 ~ sbp_count + plot_area_z + crop_count_z + (1|site),
+  data = soil_scaled
+)
+
+sim_nh4 <- simulateResiduals(fittedModel = model_nh4, n = 250)
+
+summary(model_nh4)
+
+plot(sim_nh4)
+
+visreg(model_nh4)
+```
+
+### Nitrate (no3)
+
+```{r}
+## using gamma because strong right skew
+
+model_no3 <- glmmTMB(
+  no3 ~ sbp_count + plot_area_z + crop_count_z + (1|site),
+  data = soil_scaled,
+  family = Gamma(link = "log")
+)
+
+sim_no3 <- simulateResiduals(fittedModel = model_no3, n = 250)
+
+summary(model_no3)
+
+plot(sim_no3)
+
+visreg(model_no3)
+```
+
+### pH (ph)
+
+```{r}
+model_ph <- lmer(
+  ph ~ sbp_count + plot_area_z + crop_count_z + (1|site),
+  data = soil_scaled
+)
+
+sim_ph <- simulateResiduals(fittedModel = model_ph, n = 250)
+
+summary(model_ph)
+
+plot(sim_ph)
+
+visreg(model_ph)
+```
+
+### Arthropod Abundance (aps_count)
+
+```{r}
+## using negative binomial because aps_count data has lots of zeros 
+
+model_aps <- glmmTMB(
+  aps_count ~ sbp_count + plot_area_z + crop_count_z + (1|site),
+  data = soil_scaled,
+  ziformula = ~ 1,
+  family = nbinom2()
+)
+
+sim_aps <- simulateResiduals(fittedModel = model_aps, n = 250)
+
+summary(model_aps)
+
+plot(sim_aps)
+
+visreg(model_aps)
+```
+
+## Pairwise Correlation
+
+```{r}
+## gwc - Gravimetric Water Content 
+sbp_count_means <- emmeans (model_gwc, "sbp_count")
+  ## calculates estimated marginal means for sbp_count (treatment)
+pairs(sbp_count_means, adjust = "tukey")
+  ## runs pairwise comparisons with "tukey" adjustment 
+
+## bulk_density
+sbp_count_means <- emmeans (model_bd, "sbp_count")
+pairs(sbp_count_means, adjust = "tukey")
+
+## as_index
+sbp_count_means <- emmeans (model_as, "sbp_count")
+pairs(sbp_count_means, adjust = "tukey")
+
+## ec - electrical conductivity
+sbp_count_means <- emmeans (model_ec, "sbp_count")
+pairs(sbp_count_means, adjust = "tukey")
+
+## nh4 - ammonia
+sbp_count_means <- emmeans (model_nh4, "sbp_count")
+pairs(sbp_count_means, adjust = "tukey")
+
+## no3 - nitrate
+sbp_count_means <- emmeans (model_no3, "sbp_count")
+pairs(sbp_count_means, adjust = "tukey")
+
+## ph
+sbp_count_means <- emmeans (model_ph, "sbp_count")
+pairs(sbp_count_means, adjust = "tukey")
+
+## aps_count
+sbp_count_means <- emmeans (model_aps, "sbp_count")
+pairs(sbp_count_means, adjust = "tukey")
+
+
+library(emmeans)
+
+emm <- emmeans(model_gwc, ~ sbp_count)
+pairs(emm)
+plot(emm)
+```
+
+## Data Visualizations
+
+### Gravimetric Water Content (gwc)
+
+```{r}
+## violin plot for gwc
+
+nice_violin(
+  data = soil_scaled,
+  group = "sbp_count",
+  response = "gwc",
+  boot = TRUE,
+  bootstraps = 200,
+  ytitle = "Gravimetric Water Content (g water/g soil)",
+  xtitle = "Soil Management Treatment",
+)
+```
